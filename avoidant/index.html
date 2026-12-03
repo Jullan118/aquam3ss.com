@@ -245,8 +245,11 @@
   .lab-mask{ position:absolute; background:#000; pointer-events:none; }
   .lab-thumb{ position:absolute; width:1.4%; aspect-ratio:1 / 1; border-radius:50%; background:#fff; transform:translate(-50%,-50%); pointer-events:none; }
   .lab-range{ position:absolute; margin:0; opacity:0; cursor:ew-resize; -webkit-appearance:none; appearance:none; background:transparent; }
-  .lab-print{ grid-column:2; grid-row:2; align-self:start; position:sticky; top:12vh; display:flex; flex-direction:column; align-items:center; gap:14px; }
-  .lab-print canvas{ display:block; width:min(220px, 100%); height:auto; }
+  /* the two butterflies, stacked to the right of the diagram */
+  .lab-print{ grid-column:2; grid-row:2; align-self:center; display:flex; flex-direction:column; align-items:center; gap:0; }
+  .lab-print canvas{ display:block; width:min(300px, 100%); height:auto; }
+  .lab-bf-white{ border:1.5px solid #fff; }
+  .lab-bf-black{ border:1.5px solid #fff; border-top:0; }
   .lab-caption{ margin:0; font-size:13px; letter-spacing:0.06em; color:#9a9a9a; }
 </style>
 </head>
@@ -282,8 +285,8 @@
         </div>
       </div>
       <div class="lab-print">
-        <canvas id="lab-print" aria-label="Print that changes with the four sliders"></canvas>
-        <p class="lab-caption">Print v10, rendered live from the four sliders</p>
+        <canvas class="lab-bf lab-bf-white" id="lab-bf-white" aria-label="Butterfly print on white, changes with the four sliders"></canvas>
+        <canvas class="lab-bf lab-bf-black" id="lab-bf-black" aria-label="Butterfly print on black, changes with the four sliders"></canvas>
       </div>
     </div>
   </div>
@@ -807,24 +810,36 @@ window.addEventListener('pageshow', function(e){ if (e.persisted) location.reloa
     { k:'incl',    name:'Spray inclination',  y:480, cx:310, v:0.43 }
   ];
   var fig = document.getElementById('lab-figure');
-  var canvas = document.getElementById('lab-print');
-  var W = 442, H = 450;
-  canvas.width = W; canvas.height = H;
-  var ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-  var work = document.createElement('canvas'); work.width = W; work.height = H;
-  var wctx = work.getContext('2d', { willReadFrequently: true });
-  var base = document.createElement('canvas'); base.width = W; base.height = H;
-  var bctx = base.getContext('2d');
-  var small = document.createElement('canvas');
-  var sctx = small.getContext('2d');
-
-  // fixed noise, so the glitter does not re-randomise on every move of a slider
-  var noise = new Float32Array(W * H);
-  for (var i = 0; i < noise.length; i++) noise[i] = Math.random();
-
-  var src = new Image();
-  src.src = 'prints-v10.webp';
+  // the two butterflies: one is black ink on white, the other white ink on black.
+  // Both are redrawn from the same four sliders.
+  function makePrint(id, file, darkInk){
+    var canvas = document.getElementById(id);
+    var P = { canvas: canvas, darkInk: darkInk, src: new Image(), ready: false };
+    P.src.onload = function(){
+      var W = P.src.naturalWidth, H = P.src.naturalHeight;
+      P.W = W; P.H = H;
+      canvas.width = W; canvas.height = H;
+      P.ctx = canvas.getContext('2d', { willReadFrequently: true });
+      P.work = document.createElement('canvas'); P.work.width = W; P.work.height = H;
+      P.wctx = P.work.getContext('2d', { willReadFrequently: true });
+      P.base = document.createElement('canvas'); P.base.width = W; P.base.height = H;
+      P.bctx = P.base.getContext('2d');
+      P.small = document.createElement('canvas');
+      P.sctx = P.small.getContext('2d');
+      // fixed noise, so the spray does not re-randomise on every move of a slider
+      P.noise = new Float32Array(W * H);
+      for (var i = 0; i < P.noise.length; i++) P.noise[i] = Math.random();
+      P.ready = true;
+      render(P);
+    };
+    P.src.src = file;
+    return P;
+  }
+  var prints = [
+    makePrint('lab-bf-white', 'butterfly-white.png', true),
+    makePrint('lab-bf-black', 'butterfly-black.png', false)
+  ];
 
   var vals = {};
   var pct = function(px, total){ return (px / total * 100) + '%'; };
@@ -868,56 +883,69 @@ window.addEventListener('pageshow', function(e){ if (e.persisted) location.reloa
   function schedule(){
     if (queued) return;
     queued = true;
-    requestAnimationFrame(function(){ queued = false; render(); });
+    requestAnimationFrame(function(){ queued = false; prints.forEach(render); });
   }
 
-  function render(){
-    if (!src.complete || !src.naturalWidth) return;
+  function render(P){
+    if (!P.ready) return;
+    var W = P.W, H = P.H, wctx = P.wctx, bctx = P.bctx, sctx = P.sctx;
 
     wctx.imageSmoothingEnabled = true;
     wctx.clearRect(0, 0, W, H);
-    wctx.drawImage(src, 0, 0, W, H);
+    wctx.drawImage(P.src, 0, 0, W, H);
 
     // surface refinement: low = coarse pixel blocks, high = fine detail
-    var sc = 0.3 + 0.7 * vals.surface;
+    var sc = Math.min(1, 0.15 + 1.7 * vals.surface);   // from the middle up the print stays sharp
     var sw = Math.max(2, Math.round(W * sc)), sh = Math.max(2, Math.round(H * sc));
-    small.width = sw; small.height = sh;
-    sctx.drawImage(work, 0, 0, sw, sh);
+    P.small.width = sw; P.small.height = sh;
+    sctx.drawImage(P.work, 0, 0, sw, sh);
     wctx.imageSmoothingEnabled = false;
     wctx.clearRect(0, 0, W, H);
-    wctx.drawImage(small, 0, 0, sw, sh, 0, 0, W, H);
+    wctx.drawImage(P.small, 0, 0, sw, sh, 0, 0, W, H);
     wctx.imageSmoothingEnabled = true;
 
-    // spray inclination: the lines are smeared along one direction, longer as the slider rises
+    // spray inclination: the ink is smeared along one direction, longer as the slider rises
     bctx.clearRect(0, 0, W, H);
-    bctx.drawImage(work, 0, 0);
-    var len = vals.incl * 9, ang = 0.45, n = 6;
-    wctx.globalCompositeOperation = 'lighten';
+    bctx.drawImage(P.work, 0, 0);
+    // at the starting value there is no smear; moving the slider either way tilts the spray left or right
+    var tilt = vals.incl - 0.43;
+    var len = Math.abs(tilt) * 50, ang = tilt >= 0 ? 0.45 : Math.PI - 0.45, n = 8;
+    wctx.globalCompositeOperation = P.darkInk ? 'darken' : 'lighten';
     for (var j = 1; j <= n; j++){
       var t = len * j / n;
-      wctx.drawImage(base, Math.cos(ang) * t, Math.sin(ang) * t);
+      wctx.globalAlpha = 1 - 0.6 * (j / n);
+      wctx.drawImage(P.base, Math.cos(ang) * t, Math.sin(ang) * t);
     }
+    wctx.globalAlpha = 1;
     wctx.globalCompositeOperation = 'source-over';
 
-    // pattern depth and x-ray diffraction, applied per pixel
+    // pattern depth, x-ray diffraction and the spray itself, per pixel
     var img = wctx.getImageData(0, 0, W, H), d = img.data;
-    var g = 1.6 - 1.2 * vals.depth;      // low depth = dim lines, high depth = strong lines
-    var pG = vals.xray * vals.xray * 0.12; // share of pixels that turn to copper glitter
+    var g = 1.6 - 1.2 * vals.depth;           // low depth = faint ink, high depth = strong ink
+    var pG = vals.xray * vals.xray * 0.12;    // share of pixels that turn to copper glitter
+    var spray = Math.abs(tilt) * 0.9;            // loose droplets land around the ink
+    var noise = P.noise;
     for (var p = 0; p < W * H; p++){
       var k = p * 4;
-      if (noise[p] < pG){
+      var lum = d[k] / 255;
+      var ink = P.darkInk ? 1 - lum : lum;    // how much ink is on this pixel, 0..1
+      ink = Math.pow(ink, g);
+      // spray: droplets scatter into the empty space near the ink
+      if (ink < 0.5 && noise[p] < spray * 0.18){
+        var q = Math.min(W * H - 1, Math.max(0, p - Math.round(noise[p] * 1e4) % 9 - W * (Math.round(noise[p] * 1e5) % 7)));
+        var near = P.darkInk ? 1 - d[q * 4] / 255 : d[q * 4] / 255;
+        if (near > 0.5) ink = 1;
+      }
+      if (noise[p] < pG && ink > 0.3){
         d[k] = 255; d[k + 1] = 206; d[k + 2] = 160;
       } else {
-        var l = Math.pow(d[k] / 255, g) * 255;
+        var l = (P.darkInk ? 1 - ink : ink) * 255;
         d[k] = l; d[k + 1] = l; d[k + 2] = l;
       }
       d[k + 3] = 255;
     }
-    ctx.putImageData(img, 0, 0);
+    P.ctx.putImageData(img, 0, 0);
   }
-
-  src.addEventListener('load', render);
-  render();
 })();
 </script>
 
