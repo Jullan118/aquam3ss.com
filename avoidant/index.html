@@ -235,7 +235,7 @@
     .details{ grid-template-columns:1fr; padding:64px 20px 96px; }
   }
   /* --- interactive print lab --- */
-  .lab{ position:relative; z-index:2; margin-top:0; background:#000; color:#fff; padding:3vh 0 10vh; }
+  .lab{ position:relative; z-index:2; margin-top:-30vh; background:linear-gradient(to bottom, transparent 30vh, #000 30vh); /* pulled up so the black gap above it is half as tall; the top 30vh stays see-through so the animation above is not covered */ color:#fff; padding:3vh 0 10vh; }
   /* same width as the other texts on the page (min(960px, 92vw), centred), so everything shares one margin */
   .lab-inner{ width:min(960px, 92vw); margin:0 auto; }
   /* the diagram and the live print sit side by side, so both are visible while the sliders are dragged */
