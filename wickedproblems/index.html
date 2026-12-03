@@ -394,7 +394,8 @@
   function openOverlay(p){
     ovName.textContent = p.dataset.name.toLowerCase();
     ovPrice.textContent = p.dataset.price;
-    currentImgs = p.dataset.imgs ? p.dataset.imgs.split(',') : [];
+    // photos live at the site root, so give them a leading / (the page itself is in /wickedproblems/)
+    currentImgs = p.dataset.imgs ? p.dataset.imgs.split(',').map(function(f){ return f.charAt(0) === '/' ? f : '/' + f; }) : [];
     currentIndex = 0;
     renderSlide();
     overlay.classList.add('open');
