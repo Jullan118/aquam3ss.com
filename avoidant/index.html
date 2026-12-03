@@ -143,7 +143,7 @@
     position:absolute;
     top:64%;
     transform:translate(-50%, -50%);
-    width:min(440px, 40vw);
+    width:min(440px, 44vw);
     aspect-ratio:3237 / 1553;
     opacity:0;
     pointer-events:none;
@@ -154,15 +154,16 @@
     width:100%;
     height:100%;
   }
-  #seq1-slot{ left:28%; }
-  #seq2-slot{ left:72%; }
+  /* the two columns sit inside the same min(960px, 92vw) frame as the texts */
+  #seq1-slot{ left:calc(50% - min(260px, 24vw)); }
+  #seq2-slot{ left:calc(50% + min(260px, 24vw)); }
   /* the print series text, beside the build animation, and the image under it */
   .print-text{
     position:absolute;
-    left:72%;
+    left:calc(50% + min(260px, 24vw));
     top:64%;
     transform:translate(-50%, -50%);
-    width:min(440px, 40vw);
+    width:min(440px, 44vw);
     margin:0;
     text-align:center;
     font-size:clamp(14px, 1.45vw, 19px);
@@ -234,12 +235,13 @@
     .details{ grid-template-columns:1fr; padding:64px 20px 96px; }
   }
   /* --- interactive print lab --- */
-  .lab{ position:relative; z-index:2; margin-top:-200vh; background:#000; color:#fff; padding:3vh 6vw 40vh; }
-  .lab-inner{ max-width:1200px; margin:0 auto; }
+  .lab{ position:relative; z-index:2; margin-top:-200vh; background:#000; color:#fff; padding:3vh 0 40vh; }
+  /* same width as the other texts on the page (min(960px, 92vw), centred), so everything shares one margin */
+  .lab-inner{ width:min(960px, 92vw); margin:0 auto; }
   /* the diagram and the live print sit side by side, so both are visible while the sliders are dragged */
-  .lab-row{ display:grid; grid-template-columns:minmax(0,1.9fr) minmax(0,1fr); grid-template-rows:auto auto; column-gap:5vw; row-gap:0; align-items:start; }
+  .lab-row{ display:grid; grid-template-columns:minmax(0,1.9fr) minmax(0,1fr); grid-template-rows:auto auto; column-gap:3vw; row-gap:0; align-items:start; }
   .lab-main{ display:contents; }
-  .lab-intro{ grid-column:1; grid-row:1; min-width:0; margin:0 0 4vh; max-width:none; font-size:clamp(16px,1.3vw,19px); line-height:1.5; color:#d8d8d8; }
+  .lab-intro{ grid-column:1 / -1; grid-row:1; min-width:0; margin:0 0 6vh; max-width:none; text-align:center; font-size:clamp(14px, 1.45vw, 19px); line-height:1.4; font-weight:300; color:#fff; }
   .lab-figure{ position:relative; width:100%; min-width:0; grid-column:1; grid-row:2; }
   .lab-figure > img{ display:block; width:100%; height:auto; }
   .lab-mask{ position:absolute; background:#000; pointer-events:none; }
@@ -247,7 +249,7 @@
   .lab-range{ position:absolute; margin:0; opacity:0; cursor:ew-resize; -webkit-appearance:none; appearance:none; background:transparent; }
   /* the two butterflies, stacked to the right of the diagram */
   .lab-print{ grid-column:2; grid-row:2; align-self:center; display:flex; flex-direction:column; align-items:center; gap:0; }
-  .lab-print canvas{ display:block; width:min(300px, 100%); height:auto; }
+  .lab-print canvas{ display:block; width:100%; height:auto; }
   .lab-bf-white{ border:1.5px solid #fff; }
   .lab-bf-black{ border:1.5px solid #fff; border-top:0; }
   .lab-caption{ margin:0; font-size:13px; letter-spacing:0.06em; color:#9a9a9a; }
@@ -514,7 +516,7 @@ window.addEventListener('pageshow', function(e){ if (e.persisted) location.reloa
     seq1El.style.opacity = smooth(0.5, 1, u11) * (1 - e12);   // the left build fades out
     const fade14 = 1 - smooth(0, 1, u14);                    // phase 8 fades everything out
     seq2El.style.opacity = smooth(0.5, 1, u11) * fade14;
-    seq2El.style.left = (72 - 44 * e12) + '%';                // the right build slides into the left place
+    seq2El.style.left = 'calc(50% + ' + (1 - 2 * e12).toFixed(4) + ' * min(260px, 24vw))'; // the right build slides into the left place
     printTextEl.style.opacity = smooth(0.75, 1, u12) * fade14; // the text comes in once the right build has settled, and fades out in phase 8
     const e13 = smooth(0, 1, u13);
     const L13 = e13 * H * 0.36;                               // one shared lift for the text, the animation and the image
