@@ -235,11 +235,12 @@
     .details{ grid-template-columns:1fr; padding:64px 20px 96px; }
   }
   /* --- interactive print lab --- */
-  .lab{ position:relative; z-index:2; margin-top:-30vh; background:linear-gradient(to bottom, transparent 30vh, #000 30vh); /* pulled up so the black gap above it is half as tall; the top 30vh stays see-through so the animation above is not covered */ color:#fff; padding:3vh 0 10vh; }
+  .lab{ position:relative; z-index:2; margin-top:-30vh; background:linear-gradient(to bottom, transparent 30vh, #000 30vh); /* pulled up so the black gap above it is half as tall; the top 30vh stays see-through so the animation above is not covered */ color:#fff; padding:3vh 0 30vh; }
   /* same width as the other texts on the page (min(960px, 92vw), centred), so everything shares one margin */
   .lab-inner{ width:min(960px, 92vw); margin:0 auto; }
   /* the diagram and the live print sit side by side, so both are visible while the sliders are dragged */
-  .lab-row{ display:grid; grid-template-columns:minmax(0,2.28fr) minmax(0,0.8fr); grid-template-rows:auto auto; column-gap:2vw; row-gap:0; align-items:start; }
+  /* the diagram row reaches a little past the text margins on both sides so the diagram can be bigger; the butterflies keep their size */
+  .lab-row{ margin:0 calc(-1 * min(70px, 3vw)); display:grid; grid-template-columns:minmax(0,1fr) min(242px, 26vw); grid-template-rows:auto auto; column-gap:2vw; row-gap:0; align-items:start; }
   .lab-main{ display:contents; }
   .lab-intro{ grid-column:1 / -1; grid-row:1; min-width:0; margin:0 0 6vh; max-width:none; text-align:center; font-size:15px; line-height:1.4; font-weight:300; color:#fff; }
   .lab-figure{ position:relative; width:100%; min-width:0; grid-column:1; grid-row:2; }
