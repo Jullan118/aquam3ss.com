@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>No1 — aquam3ss</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *{ box-sizing: border-box; }
+  html, body{
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #000;
+    font-family: "Manrope", "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #stage{
+    position: fixed; inset: 0;
+    cursor: grab;
+    touch-action: none;
+  }
+  #stage.dragging{ cursor: grabbing; }
+  canvas{ display: block; }
+
+  .home-link{
+    position: fixed;
+    top: 24px;
+    left: 32px;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: lowercase;
+    color: #ff0000;
+    text-decoration: none;
+    z-index: 20;
+  }
+  .p-title{
+    position: fixed;
+    left: 32px;
+    bottom: 40px;
+    margin: 0;
+    font-size: clamp(28px, 5vw, 56px);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: #ff0000;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .hint{
+    position: fixed;
+    left: 50%;
+    bottom: 44px;
+    transform: translateX(-50%);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: lowercase;
+    font-weight: 300;
+    color: rgba(255,255,255,0.85);
+    pointer-events: none;
+    transition: opacity 0.6s ease;
+    z-index: 10;
+    white-space: nowrap;
+  }
+  .hint.hidden{ opacity: 0; }
+  .loading{
+    position: fixed;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: rgba(255,255,255,0.6);
+    z-index: 5;
+    transition: opacity 0.6s ease;
+  }
+  .loading.hidden{ opacity: 0; }
+  @media (max-width: 700px){
+    .hint{ bottom: 100px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+
+<a class="home-link" href="/">&larr; aquam3ss</a>
+<div id="stage"></div>
+<div class="loading" id="loading">loading…</div>
+<h1 class="p-title">No1</h1>
+<div class="hint" id="hint">drag to turn the globe</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+// --- same look as the globe on stuckholm.se ---
+const GLOBE_GREY = '#e4e7ea';   // globe body
+const CRACK_GREY = '#9aa1a6';   // cracks and scratches
+const LETTER_LINE = '#ffffff';  // letters are white outlines only
+const RING_SPEED = 0.08;        // the letter ring orbits on its own, slowly
+const IDLE_SPIN  = 0.07;        // slow spin when nobody is dragging
+const DRAG_SPEED = 0.0032;      // radians per pixel
+const PITCH_LIMIT = 0.9;        // globe can tip about 50°, never upside down
+const BASE_PITCH = -0.4;        // top leans slightly back, like on stuckholm.se
+
+const stage = document.getElementById('stage');
+const hint = document.getElementById('hint');
+const loading = document.getElementById('loading');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.NoToneMapping;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#000000');
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+function placeCamera(){
+  // move back on narrow screens so the whole globe + ring fits
+  const aspect = window.innerWidth / window.innerHeight;
+  const dist = aspect < 1 ? 10 / aspect : 10;
+  camera.position.set(0, 0.6, dist);
+  camera.lookAt(0, 0, 0);
+}
+placeCamera();
+
+scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(-8, 6, 6);
+scene.add(sun);
+
+// --- stars ---
+{
+  const count = 1800;
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++){
+    const r = 300 + Math.random() * 600;
+    const t = Math.random() * Math.PI * 2;
+    const p = Math.acos(2 * Math.random() - 1);
+    pos[i*3]   = r * Math.sin(p) * Math.cos(t);
+    pos[i*3+1] = r * Math.sin(p) * Math.sin(t);
+    pos[i*3+2] = r * Math.cos(p);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: true })));
+}
+
+// --- the globe ---
+const dragGroup = new THREE.Group();   // drag rotates this (globe + ring together)
+const spinGroup = new THREE.Group();   // idle spin
+const ringGroup = new THREE.Group();   // letter ring's own orbit
+dragGroup.add(spinGroup);
+scene.add(dragGroup);
+
+function isLetter(name){
+  const n = name.replace(/ /g, '_');
+  return n.startsWith('Raven') || n.startsWith('SVG_bandtext') || n.startsWith('Skissbokstav') ||
+         n.startsWith('Stuck_in') || n.startsWith('Handskiss_versal');
+}
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+loader.load('globe.glb', (gltf) => {
+  const root = gltf.scene;
+
+  // size and centre from the globe parts only (not the letters)
+  const box = new THREE.Box3();
+  root.children.forEach(c => { if (!isLetter(c.name)) box.expandByObject(c); });
+  const center = box.getCenter(new THREE.Vector3());
+  const scale = 3.2 / (box.getSize(new THREE.Vector3()).length() / 2);
+
+  const letters = [], body = [];
+  root.traverse(o => { if (o.isMesh) (isLetter(o.name) ? letters : body).push(o); });
+
+  body.forEach(m => {
+    const mat = m.material.clone();
+    const c = m.material.color;
+    const crack = c.r < 0.3 && c.g < 0.3 && c.b < 0.3;
+    mat.color = new THREE.Color(crack ? CRACK_GREY : GLOBE_GREY);
+    m.material = mat;
+  });
+
+  letters.forEach(m => {
+    m.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(m.geometry, 20),
+      new THREE.LineBasicMaterial({ color: LETTER_LINE })
+    ));
+    m.material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  });
+
+  const globeHolder = new THREE.Group();
+  globeHolder.scale.setScalar(scale);
+  globeHolder.position.copy(center).multiplyScalar(-scale);
+  globeHolder.add(root);
+  spinGroup.add(globeHolder);
+
+  // letters move into their own group so the ring can orbit separately
+  const ringHolder = new THREE.Group();
+  ringHolder.scale.setScalar(scale);
+  ringHolder.position.copy(center).multiplyScalar(-scale);
+  ringGroup.add(ringHolder);
+  letters.forEach(m => {
+    m.updateWorldMatrix(true, false);
+    const world = m.matrixWorld.clone();
+    const rootInv = root.matrixWorld.clone().invert();
+    m.parent.remove(m);
+    world.premultiply(rootInv).decompose(m.position, m.quaternion, m.scale);
+    ringHolder.add(m);
+  });
+  spinGroup.add(ringGroup);
+
+  loading.classList.add('hidden');
+}, undefined, () => { loading.textContent = 'could not load the globe'; });
+
+// --- drag to turn ---
+let dragging = false, lastX = 0, lastY = 0, yaw = 0, pitch = 0;
+stage.addEventListener('pointerdown', e => {
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  stage.classList.add('dragging');
+  stage.setPointerCapture(e.pointerId);
+  hint.classList.add('hidden');
+});
+stage.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  yaw   += (e.clientX - lastX) * DRAG_SPEED;
+  pitch += (e.clientY - lastY) * DRAG_SPEED;
+  pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
+  lastX = e.clientX; lastY = e.clientY;
+});
+function endDrag(){ dragging = false; stage.classList.remove('dragging'); }
+stage.addEventListener('pointerup', endDrag);
+stage.addEventListener('pointercancel', endDrag);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  placeCamera();
+});
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (!dragging) spinGroup.rotation.y += IDLE_SPIN * dt;
+  ringGroup.rotation.y += RING_SPEED * dt;
+  dragGroup.rotation.set(BASE_PITCH + pitch, yaw, 0, 'YXZ');
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
