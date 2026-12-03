@@ -98,6 +98,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 // --- same look as the globe on stuckholm.se ---
 const GLOBE_GREY = '#e4e7ea';   // globe body
@@ -108,6 +111,10 @@ const IDLE_SPIN  = 0.07;        // slow spin when nobody is dragging
 const DRAG_SPEED = 0.0032;      // radians per pixel
 const PITCH_LIMIT = 0.9;        // globe can tip about 50°, never upside down
 const BASE_PITCH = -0.4;        // top leans slightly back, like on stuckholm.se
+const GLOBE_OPACITY = 0.7;      // globe body is a bit see-through (1 = solid)
+const GLOBE_SCALE = 42;         // size of the globe in the scene (bigger = bigger globe)
+const GLOBE_POS = [0, 22, 3.8]; // where the globe floats, above the dip in the net
+const GRID_OPACITY = 0.45;      // the net under the globe
 
 const stage = document.getElementById('stage');
 const hint = document.getElementById('hint');
@@ -122,13 +129,13 @@ stage.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#000000');
 
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 6000);
 function placeCamera(){
-  // move back on narrow screens so the whole globe + ring fits
+  // low and level, like on stuckholm.se; moves back on narrow screens (phones)
   const aspect = window.innerWidth / window.innerHeight;
-  const dist = aspect < 1 ? 10 / aspect : 10;
-  camera.position.set(0, 0.6, dist);
-  camera.lookAt(0, 0, 0);
+  const dist = aspect < 1 ? 150 / Math.pow(aspect, 0.7) : 150;
+  camera.position.set(0, 26.4, dist);
+  camera.lookAt(0, 14, 0);
 }
 placeCamera();
 
@@ -142,16 +149,53 @@ scene.add(sun);
   const count = 1800;
   const pos = new Float32Array(count * 3);
   for (let i = 0; i < count; i++){
-    const r = 300 + Math.random() * 600;
+    const r = 1500 + Math.random() * 2500;
     const t = Math.random() * Math.PI * 2;
-    const p = Math.acos(2 * Math.random() - 1);
+    const p = Math.acos(Math.random());   // upper half only, so no stars show through the net
     pos[i*3]   = r * Math.sin(p) * Math.cos(t);
-    pos[i*3+1] = r * Math.sin(p) * Math.sin(t);
-    pos[i*3+2] = r * Math.cos(p);
+    pos[i*3+1] = r * Math.cos(p) - 150;
+    pos[i*3+2] = r * Math.sin(p) * Math.sin(t);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: true })));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false })));
+}
+
+// --- the net: a grid that dips under the globe, same as on stuckholm.se ---
+const SCENE = 3.564;
+const WELL = { cx: 0, cz: 3.8 * SCENE, depth: 10.12 * SCENE * 1.6, falloff: 11.4 * SCENE * 2.25 };
+const gridLines = [];
+{
+  const size = 303.6 * SCENE, divisions = 88, farBrightness = 0.15;
+  const step = size / divisions, half = size / 2, n = divisions + 1;
+  const h = (x, z) => {
+    const dx = x - WELL.cx, dz = z - WELL.cz;
+    return -WELL.depth / Math.pow(1 + (dx*dx + dz*dz) / (WELL.falloff * WELL.falloff), 1.5);
+  };
+  const shade = (x, z) => {
+    const t = Math.pow((z + half) / size, 1.4);
+    const sink = Math.min(1, Math.max(0, -h(x, z) / WELL.depth));
+    return farBrightness + (1 - farBrightness) * Math.min(1, 0.85 * sink + 0.25 * t);
+  };
+  const pos = [], col = [];
+  const v = (i, j) => { const x = -half + i*step, z = -half + j*step; return [x, h(x, z), z]; };
+  const seg = (a, b) => {
+    pos.push(...a, ...b);
+    const sa = shade(a[0], a[2]), sb = shade(b[0], b[2]);
+    col.push(sa, sa, sa, sb, sb, sb);
+  };
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++){
+    if (i < n - 1) seg(v(i, j), v(i + 1, j));
+    if (j < n - 1) seg(v(i, j), v(i, j + 1));
+  }
+  const g = new LineSegmentsGeometry();
+  g.setPositions(pos); g.setColors(col);
+  const m = new LineMaterial({ color: 0xffffff, vertexColors: true, linewidth: 1.5, transparent: true, opacity: GRID_OPACITY });
+  m.resolution.set(window.innerWidth, window.innerHeight);
+  const grid = new LineSegments2(g, m);
+  grid.position.set(0, 1.27 * SCENE, -1.9 * SCENE);
+  scene.add(grid);
+  gridLines.push(m);
 }
 
 // --- the globe ---
@@ -159,7 +203,11 @@ const dragGroup = new THREE.Group();   // drag rotates this (globe + ring togeth
 const spinGroup = new THREE.Group();   // idle spin
 const ringGroup = new THREE.Group();   // letter ring's own orbit
 dragGroup.add(spinGroup);
-scene.add(dragGroup);
+const place = new THREE.Group();       // position + size in the scene
+place.position.set(...GLOBE_POS);
+place.scale.setScalar(GLOBE_SCALE);
+place.add(dragGroup);
+scene.add(place);
 
 function isLetter(name){
   const n = name.replace(/ /g, '_');
@@ -176,7 +224,7 @@ loader.load('globe.glb', (gltf) => {
   const box = new THREE.Box3();
   root.children.forEach(c => { if (!isLetter(c.name)) box.expandByObject(c); });
   const center = box.getCenter(new THREE.Vector3());
-  const scale = 3.2 / (box.getSize(new THREE.Vector3()).length() / 2);
+  const scale = 1 / (box.getSize(new THREE.Vector3()).length() / 2);
 
   const letters = [], body = [];
   root.traverse(o => { if (o.isMesh) (isLetter(o.name) ? letters : body).push(o); });
@@ -186,6 +234,9 @@ loader.load('globe.glb', (gltf) => {
     const c = m.material.color;
     const crack = c.r < 0.3 && c.g < 0.3 && c.b < 0.3;
     mat.color = new THREE.Color(crack ? CRACK_GREY : GLOBE_GREY);
+    mat.transparent = true;
+    mat.opacity = GLOBE_OPACITY;
+    mat.depthWrite = true;
     m.material = mat;
   });
 
@@ -244,6 +295,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  gridLines.forEach(m => m.resolution.set(window.innerWidth, window.innerHeight));
   placeCamera();
 });
 
