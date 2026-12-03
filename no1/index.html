@@ -34,10 +34,21 @@
     text-decoration: none;
     z-index: 20;
   }
-  .p-title{
+  .p-title-block{
     position: fixed;
     left: 32px;
     bottom: 40px;
+    z-index: 10;
+    pointer-events: none;
+  }
+  .p-sub{
+    margin: 8px 0 0;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    font-weight: 400;
+    color: #ff0000;
+  }
+  .p-title{
     margin: 0;
     font-size: clamp(28px, 5vw, 56px);
     font-weight: 700;
@@ -51,7 +62,10 @@
 <body>
 <a class="home-link" href="/">&larr; aquam3ss</a>
 <div id="globe"></div>
-<h1 class="p-title">No1</h1>
+<div class="p-title-block">
+  <h1 class="p-title">No1</h1>
+  <p class="p-sub">3D modelling in Rhino and integration of a GLB file for web design.</p>
+</div>
 <script type="module" src="no1-globe.js"></script>
 </body>
 </html>
