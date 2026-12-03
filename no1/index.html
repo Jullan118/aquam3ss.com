@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="no1-globe.css">
 <style>
   *{ box-sizing: border-box; }
   html, body{
@@ -17,13 +18,10 @@
     font-family: "Manrope", "Helvetica Neue", Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  #stage{
-    position: fixed; inset: 0;
-    cursor: grab;
-    touch-action: none;
-  }
-  #stage.dragging{ cursor: grabbing; }
-  canvas{ display: block; }
+  /* the globe scene, built from the same code as the stuckholm.se home page */
+  #globe{ position: fixed; inset: 0; }
+  .w-full{ width: 100%; }
+  .h-full{ height: 100%; }
 
   .home-link{
     position: fixed;
@@ -48,265 +46,12 @@
     pointer-events: none;
     z-index: 10;
   }
-  .hint{
-    position: fixed;
-    left: 50%;
-    bottom: 44px;
-    transform: translateX(-50%);
-    font-size: 13px;
-    letter-spacing: 0.08em;
-    text-transform: lowercase;
-    font-weight: 300;
-    color: rgba(255,255,255,0.85);
-    pointer-events: none;
-    transition: opacity 0.6s ease;
-    z-index: 10;
-    white-space: nowrap;
-  }
-  .hint.hidden{ opacity: 0; }
-  .loading{
-    position: fixed;
-    left: 50%; top: 50%;
-    transform: translate(-50%, -50%);
-    font-size: 13px;
-    letter-spacing: 0.08em;
-    color: rgba(255,255,255,0.6);
-    z-index: 5;
-    transition: opacity 0.6s ease;
-  }
-  .loading.hidden{ opacity: 0; }
-  @media (max-width: 700px){
-    .hint{ bottom: 100px; font-size: 12px; }
-  }
 </style>
 </head>
 <body>
-
 <a class="home-link" href="/">&larr; aquam3ss</a>
-<div id="stage"></div>
-<div class="loading" id="loading">loading…</div>
+<div id="globe"></div>
 <h1 class="p-title">No1</h1>
-<div class="hint" id="hint">drag to turn the globe</div>
-
-<script type="importmap">
-{ "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-} }
-</script>
-<script type="module">
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
-import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-
-// --- same look as the globe on stuckholm.se ---
-const GLOBE_GREY = '#e4e7ea';   // globe body
-const CRACK_GREY = '#9aa1a6';   // cracks and scratches
-const LETTER_LINE = '#ffffff';  // letters are white outlines only
-const RING_SPEED = 0.08;        // the letter ring orbits on its own, slowly
-const IDLE_SPIN  = 0.07;        // slow spin when nobody is dragging
-const DRAG_SPEED = 0.0032;      // radians per pixel
-const PITCH_LIMIT = 0.9;        // globe can tip about 50°, never upside down
-const BASE_PITCH = -0.4;        // top leans slightly back, like on stuckholm.se
-const GLOBE_OPACITY = 0.7;      // globe body is a bit see-through (1 = solid)
-const GLOBE_SCALE = 42;         // size of the globe in the scene (bigger = bigger globe)
-const GLOBE_POS = [0, 22, 3.8]; // where the globe floats, above the dip in the net
-const GRID_OPACITY = 0.45;      // the net under the globe
-
-const stage = document.getElementById('stage');
-const hint = document.getElementById('hint');
-const loading = document.getElementById('loading');
-
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = THREE.NoToneMapping;
-stage.appendChild(renderer.domElement);
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color('#000000');
-
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 6000);
-function placeCamera(){
-  // low and level, like on stuckholm.se; moves back on narrow screens (phones)
-  const aspect = window.innerWidth / window.innerHeight;
-  const dist = aspect < 1 ? 150 / Math.pow(aspect, 0.7) : 150;
-  camera.position.set(0, 26.4, dist);
-  camera.lookAt(0, 14, 0);
-}
-placeCamera();
-
-scene.add(new THREE.AmbientLight(0xffffff, 1.4));
-const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-sun.position.set(-8, 6, 6);
-scene.add(sun);
-
-// --- stars ---
-{
-  const count = 1800;
-  const pos = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++){
-    const r = 1500 + Math.random() * 2500;
-    const t = Math.random() * Math.PI * 2;
-    const p = Math.acos(Math.random());   // upper half only, so no stars show through the net
-    pos[i*3]   = r * Math.sin(p) * Math.cos(t);
-    pos[i*3+1] = r * Math.cos(p) - 150;
-    pos[i*3+2] = r * Math.sin(p) * Math.sin(t);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false })));
-}
-
-// --- the net: a grid that dips under the globe, same as on stuckholm.se ---
-const SCENE = 3.564;
-const WELL = { cx: 0, cz: 3.8 * SCENE, depth: 10.12 * SCENE * 1.6, falloff: 11.4 * SCENE * 2.25 };
-const gridLines = [];
-{
-  const size = 303.6 * SCENE, divisions = 88, farBrightness = 0.15;
-  const step = size / divisions, half = size / 2, n = divisions + 1;
-  const h = (x, z) => {
-    const dx = x - WELL.cx, dz = z - WELL.cz;
-    return -WELL.depth / Math.pow(1 + (dx*dx + dz*dz) / (WELL.falloff * WELL.falloff), 1.5);
-  };
-  const shade = (x, z) => {
-    const t = Math.pow((z + half) / size, 1.4);
-    const sink = Math.min(1, Math.max(0, -h(x, z) / WELL.depth));
-    return farBrightness + (1 - farBrightness) * Math.min(1, 0.85 * sink + 0.25 * t);
-  };
-  const pos = [], col = [];
-  const v = (i, j) => { const x = -half + i*step, z = -half + j*step; return [x, h(x, z), z]; };
-  const seg = (a, b) => {
-    pos.push(...a, ...b);
-    const sa = shade(a[0], a[2]), sb = shade(b[0], b[2]);
-    col.push(sa, sa, sa, sb, sb, sb);
-  };
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++){
-    if (i < n - 1) seg(v(i, j), v(i + 1, j));
-    if (j < n - 1) seg(v(i, j), v(i, j + 1));
-  }
-  const g = new LineSegmentsGeometry();
-  g.setPositions(pos); g.setColors(col);
-  const m = new LineMaterial({ color: 0xffffff, vertexColors: true, linewidth: 1.5, transparent: true, opacity: GRID_OPACITY });
-  m.resolution.set(window.innerWidth, window.innerHeight);
-  const grid = new LineSegments2(g, m);
-  grid.position.set(0, 1.27 * SCENE, -1.9 * SCENE);
-  scene.add(grid);
-  gridLines.push(m);
-}
-
-// --- the globe ---
-const dragGroup = new THREE.Group();   // drag rotates this (globe + ring together)
-const spinGroup = new THREE.Group();   // idle spin
-const ringGroup = new THREE.Group();   // letter ring's own orbit
-dragGroup.add(spinGroup);
-const place = new THREE.Group();       // position + size in the scene
-place.position.set(...GLOBE_POS);
-place.scale.setScalar(GLOBE_SCALE);
-place.add(dragGroup);
-scene.add(place);
-
-function isLetter(name){
-  const n = name.replace(/ /g, '_');
-  return n.startsWith('Raven') || n.startsWith('SVG_bandtext') || n.startsWith('Skissbokstav') ||
-         n.startsWith('Stuck_in') || n.startsWith('Handskiss_versal');
-}
-
-const loader = new GLTFLoader();
-loader.setMeshoptDecoder(MeshoptDecoder);
-loader.load('globe.glb', (gltf) => {
-  const root = gltf.scene;
-
-  // size and centre from the globe parts only (not the letters)
-  const box = new THREE.Box3();
-  root.children.forEach(c => { if (!isLetter(c.name)) box.expandByObject(c); });
-  const center = box.getCenter(new THREE.Vector3());
-  const scale = 1 / (box.getSize(new THREE.Vector3()).length() / 2);
-
-  const letters = [], body = [];
-  root.traverse(o => { if (o.isMesh) (isLetter(o.name) ? letters : body).push(o); });
-
-  body.forEach(m => {
-    const mat = m.material.clone();
-    const c = m.material.color;
-    const crack = c.r < 0.3 && c.g < 0.3 && c.b < 0.3;
-    mat.color = new THREE.Color(crack ? CRACK_GREY : GLOBE_GREY);
-    mat.transparent = true;
-    mat.opacity = GLOBE_OPACITY;
-    mat.depthWrite = true;
-    m.material = mat;
-  });
-
-  letters.forEach(m => {
-    m.add(new THREE.LineSegments(
-      new THREE.EdgesGeometry(m.geometry, 20),
-      new THREE.LineBasicMaterial({ color: LETTER_LINE })
-    ));
-    m.material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-  });
-
-  const globeHolder = new THREE.Group();
-  globeHolder.scale.setScalar(scale);
-  globeHolder.position.copy(center).multiplyScalar(-scale);
-  globeHolder.add(root);
-  spinGroup.add(globeHolder);
-
-  // letters move into their own group so the ring can orbit separately
-  const ringHolder = new THREE.Group();
-  ringHolder.scale.setScalar(scale);
-  ringHolder.position.copy(center).multiplyScalar(-scale);
-  ringGroup.add(ringHolder);
-  letters.forEach(m => {
-    m.updateWorldMatrix(true, false);
-    const world = m.matrixWorld.clone();
-    const rootInv = root.matrixWorld.clone().invert();
-    m.parent.remove(m);
-    world.premultiply(rootInv).decompose(m.position, m.quaternion, m.scale);
-    ringHolder.add(m);
-  });
-  spinGroup.add(ringGroup);
-
-  loading.classList.add('hidden');
-}, undefined, () => { loading.textContent = 'could not load the globe'; });
-
-// --- drag to turn ---
-let dragging = false, lastX = 0, lastY = 0, yaw = 0, pitch = 0;
-stage.addEventListener('pointerdown', e => {
-  dragging = true; lastX = e.clientX; lastY = e.clientY;
-  stage.classList.add('dragging');
-  stage.setPointerCapture(e.pointerId);
-  hint.classList.add('hidden');
-});
-stage.addEventListener('pointermove', e => {
-  if (!dragging) return;
-  yaw   += (e.clientX - lastX) * DRAG_SPEED;
-  pitch += (e.clientY - lastY) * DRAG_SPEED;
-  pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
-  lastX = e.clientX; lastY = e.clientY;
-});
-function endDrag(){ dragging = false; stage.classList.remove('dragging'); }
-stage.addEventListener('pointerup', endDrag);
-stage.addEventListener('pointercancel', endDrag);
-
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  gridLines.forEach(m => m.resolution.set(window.innerWidth, window.innerHeight));
-  placeCamera();
-});
-
-const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
-  if (!dragging) spinGroup.rotation.y += IDLE_SPIN * dt;
-  ringGroup.rotation.y += RING_SPEED * dt;
-  dragGroup.rotation.set(BASE_PITCH + pitch, yaw, 0, 'YXZ');
-  renderer.render(scene, camera);
-});
-</script>
+<script type="module" src="no1-globe.js"></script>
 </body>
 </html>
